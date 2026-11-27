@@ -1,0 +1,13 @@
+# Copy to terraform.tfvars (git-ignored) and fill in.
+
+aws_account_id         = "123456789012"
+region                 = "us-east-1"
+environment            = "prod"
+connect_instance_alias = "larkfield-servicing"
+
+# From the Connect admin site, after creating the conversational AI bot (step 3 in
+# docs/deploying-to-aws.md).
+self_service_bot_alias_arn = "arn:aws:lex:us-east-1:123456789012:bot-alias/ABCDEFGHIJ/TSTALIASID"
+
+# Go-live date: the first day the lake tables project partitions for.
+projection_start_date = "2027-01-01"

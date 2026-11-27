@@ -1,0 +1,164 @@
+[
+  {
+    "tool": "verify_identity",
+    "target": "verify-identity",
+    "description": "Verify the customer's identity for one loan account. Either pass ssn_last4 and date_of_birth, or set send_code to text a one-time code to the phone on file and then pass one_time_code. Three failed attempts lock the contact. Returns status ok only when the answers match the record.",
+    "properties": [
+      {
+        "name": "contact_id",
+        "type": "string",
+        "description": "Amazon Connect contact id. Bound by the caller of the tool, never chosen by the model.",
+        "required": true
+      },
+      {
+        "name": "account_id",
+        "type": "string",
+        "description": "Loan account number, for example LK-20417.",
+        "required": true
+      },
+      {
+        "name": "ssn_last4",
+        "type": "string",
+        "description": "Last four digits of the Social Security number.",
+        "required": false
+      },
+      {
+        "name": "date_of_birth",
+        "type": "string",
+        "description": "Date of birth as YYYY-MM-DD.",
+        "required": false
+      },
+      {
+        "name": "send_code",
+        "type": "boolean",
+        "description": "Send a one-time code to the phone on file.",
+        "required": false
+      },
+      {
+        "name": "one_time_code",
+        "type": "string",
+        "description": "The six-digit code the customer received.",
+        "required": false
+      }
+    ]
+  },
+  {
+    "tool": "get_balance",
+    "target": "get-balance",
+    "description": "Principal balance, payoff amount and any past-due amount for the verified account. Refused unless this contact has passed verify_identity.",
+    "properties": [
+      {
+        "name": "contact_id",
+        "type": "string",
+        "description": "Amazon Connect contact id. Bound by the caller of the tool, never chosen by the model.",
+        "required": true
+      },
+      {
+        "name": "account_id",
+        "type": "string",
+        "description": "Loan account number, for example LK-20417.",
+        "required": false
+      }
+    ]
+  },
+  {
+    "tool": "get_next_payment",
+    "target": "get-next-payment",
+    "description": "Next payment due date and amount, and whether autopay is on, for the verified account. Refused unless this contact has passed verify_identity.",
+    "properties": [
+      {
+        "name": "contact_id",
+        "type": "string",
+        "description": "Amazon Connect contact id. Bound by the caller of the tool, never chosen by the model.",
+        "required": true
+      },
+      {
+        "name": "account_id",
+        "type": "string",
+        "description": "Loan account number, for example LK-20417.",
+        "required": false
+      }
+    ]
+  },
+  {
+    "tool": "change_payment_date",
+    "target": "change-payment-date",
+    "description": "Move the next payment due date for the verified account. Allowed once per billing cycle, at least 3 days before the current due date, to a date no more than 15 days later, and only when nothing is past due. Safe to repeat: the same request is applied once. A refusal says which rule applied.",
+    "properties": [
+      {
+        "name": "contact_id",
+        "type": "string",
+        "description": "Amazon Connect contact id. Bound by the caller of the tool, never chosen by the model.",
+        "required": true
+      },
+      {
+        "name": "account_id",
+        "type": "string",
+        "description": "Loan account number, for example LK-20417.",
+        "required": false
+      },
+      {
+        "name": "new_due_date",
+        "type": "string",
+        "description": "Requested due date as YYYY-MM-DD.",
+        "required": true
+      }
+    ]
+  },
+  {
+    "tool": "request_callback",
+    "target": "request-callback",
+    "description": "Ask for a servicing specialist to call the customer back. A verified customer is called on the phone on file unless another number is given; an unverified customer must give a ten-digit number. One callback per contact.",
+    "properties": [
+      {
+        "name": "contact_id",
+        "type": "string",
+        "description": "Amazon Connect contact id. Bound by the caller of the tool, never chosen by the model.",
+        "required": true
+      },
+      {
+        "name": "preferred_window",
+        "type": "string",
+        "description": "One of: morning, afternoon, evening.",
+        "required": true
+      },
+      {
+        "name": "topic",
+        "type": "string",
+        "description": "What the call is about, in a few words.",
+        "required": true
+      },
+      {
+        "name": "phone_number",
+        "type": "string",
+        "description": "Ten-digit US number to call.",
+        "required": false
+      }
+    ]
+  },
+  {
+    "tool": "create_case",
+    "target": "create-case",
+    "description": "Open a servicing case for follow-up by a person, for requests the agent cannot complete. One case per category per contact.",
+    "properties": [
+      {
+        "name": "contact_id",
+        "type": "string",
+        "description": "Amazon Connect contact id. Bound by the caller of the tool, never chosen by the model.",
+        "required": true
+      },
+      {
+        "name": "category",
+        "type": "string",
+        "description": "One of: payment_dispute, hardship, payoff_request, document_request, complaint, other.",
+        "required": true
+      },
+      {
+        "name": "summary",
+        "type": "string",
+        "description": "What the customer needs, in one or two sentences.",
+        "required": true
+      }
+    ]
+  }
+]

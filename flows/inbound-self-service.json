@@ -1,0 +1,236 @@
+{
+  "Version": "2019-10-30",
+  "StartAction": "enable-logging",
+  "Metadata": {
+    "name": "larkfield-inbound-self-service",
+    "description": "Chat and voice contacts go to the self-service AI agent. Complete ends the contact, Escalate routes it to the servicing queue with the handoff summary in contact attributes."
+  },
+  "Actions": [
+    {
+      "Identifier": "enable-logging",
+      "Type": "UpdateFlowLoggingBehavior",
+      "Parameters": { "FlowLoggingBehavior": "Enabled" },
+      "Transitions": { "NextAction": "start-session" }
+    },
+    {
+      "Identifier": "start-session",
+      "Type": "InvokeLambdaFunction",
+      "Parameters": {
+        "LambdaFunctionARN": "${session_function_arn}",
+        "InvocationTimeLimitSeconds": "8",
+        "LambdaInvocationAttributes": { "action": "start" },
+        "ResponseValidation": { "ResponseType": "STRING_MAP" }
+      },
+      "Transitions": {
+        "NextAction": "mark-in-progress",
+        "Errors": [ { "NextAction": "mark-session-failed", "ErrorType": "NoMatchingError" } ]
+      }
+    },
+    {
+      "Identifier": "mark-in-progress",
+      "Type": "UpdateContactAttributes",
+      "Parameters": {
+        "TargetContact": "Current",
+        "Attributes": { "outcome": "abandoned" }
+      },
+      "Transitions": {
+        "NextAction": "self-service-agent",
+        "Errors": [ { "NextAction": "self-service-agent", "ErrorType": "NoMatchingError" } ]
+      }
+    },
+    {
+      "Identifier": "self-service-agent",
+      "Type": "ConnectParticipantWithLexBot",
+      "Parameters": {
+        "Text": "Thanks for contacting Larkfield Lending. I'm an automated assistant. How can I help with your loan today?",
+        "LexV2Bot": { "AliasArn": "${self_service_bot_alias_arn}" }
+      },
+      "Transitions": {
+        "NextAction": "summarize-session",
+        "Errors": [
+          { "NextAction": "summarize-session", "ErrorType": "NoMatchingCondition" },
+          { "NextAction": "summarize-session", "ErrorType": "NoMatchingError" }
+        ]
+      }
+    },
+    {
+      "Identifier": "summarize-session",
+      "Type": "InvokeLambdaFunction",
+      "Parameters": {
+        "LambdaFunctionARN": "${session_function_arn}",
+        "InvocationTimeLimitSeconds": "8",
+        "LambdaInvocationAttributes": { "action": "summary" },
+        "ResponseValidation": { "ResponseType": "STRING_MAP" }
+      },
+      "Transitions": {
+        "NextAction": "copy-session-summary",
+        "Errors": [ { "NextAction": "check-return-tool", "ErrorType": "NoMatchingError" } ]
+      }
+    },
+    {
+      "Identifier": "copy-session-summary",
+      "Type": "UpdateContactAttributes",
+      "Parameters": {
+        "TargetContact": "Current",
+        "Attributes": {
+          "verified": "$.External.verified",
+          "verificationOutcome": "$.External.verificationOutcome",
+          "verificationAttempts": "$.External.verificationAttempts",
+          "toolCalls": "$.External.toolCalls",
+          "toolRefusals": "$.External.toolRefusals",
+          "toolErrors": "$.External.toolErrors",
+          "toolsUsed": "$.External.toolsUsed"
+        }
+      },
+      "Transitions": {
+        "NextAction": "check-locked",
+        "Errors": [ { "NextAction": "check-return-tool", "ErrorType": "NoMatchingError" } ]
+      }
+    },
+    {
+      "Identifier": "check-locked",
+      "Type": "Compare",
+      "Parameters": { "ComparisonValue": "$.External.verificationOutcome" },
+      "Transitions": {
+        "NextAction": "check-return-tool",
+        "Conditions": [
+          { "NextAction": "mark-locked", "Condition": { "Operator": "Equals", "Operands": [ "locked" ] } }
+        ],
+        "Errors": [ { "NextAction": "check-return-tool", "ErrorType": "NoMatchingCondition" } ]
+      }
+    },
+    {
+      "Identifier": "check-return-tool",
+      "Type": "Compare",
+      "Parameters": { "ComparisonValue": "$.Lex.SessionAttributes.Tool" },
+      "Transitions": {
+        "NextAction": "mark-no-return-tool",
+        "Conditions": [
+          { "NextAction": "mark-completed", "Condition": { "Operator": "Equals", "Operands": [ "Complete" ] } },
+          { "NextAction": "mark-escalated", "Condition": { "Operator": "Equals", "Operands": [ "Escalate" ] } }
+        ],
+        "Errors": [ { "NextAction": "mark-no-return-tool", "ErrorType": "NoMatchingCondition" } ]
+      }
+    },
+    {
+      "Identifier": "mark-completed",
+      "Type": "UpdateContactAttributes",
+      "Parameters": {
+        "TargetContact": "Current",
+        "Attributes": {
+          "outcome": "completed",
+          "customerIntent": "$.Lex.SessionAttributes.customerIntent",
+          "resolution": "$.Lex.SessionAttributes.resolution"
+        }
+      },
+      "Transitions": {
+        "NextAction": "disconnect",
+        "Errors": [ { "NextAction": "disconnect", "ErrorType": "NoMatchingError" } ]
+      }
+    },
+    {
+      "Identifier": "mark-escalated",
+      "Type": "UpdateContactAttributes",
+      "Parameters": {
+        "TargetContact": "Current",
+        "Attributes": {
+          "outcome": "escalated",
+          "customerIntent": "$.Lex.SessionAttributes.customerIntent",
+          "escalationReason": "$.Lex.SessionAttributes.escalationReason",
+          "escalationSummary": "$.Lex.SessionAttributes.escalationSummary"
+        }
+      },
+      "Transitions": {
+        "NextAction": "set-escalation-queue",
+        "Errors": [ { "NextAction": "set-escalation-queue", "ErrorType": "NoMatchingError" } ]
+      }
+    },
+    {
+      "Identifier": "mark-locked",
+      "Type": "UpdateContactAttributes",
+      "Parameters": {
+        "TargetContact": "Current",
+        "Attributes": {
+          "outcome": "escalated",
+          "customerIntent": "$.Lex.SessionAttributes.customerIntent",
+          "escalationReason": "verification_failed",
+          "escalationSummary": "Identity verification is locked after failed attempts."
+        }
+      },
+      "Transitions": {
+        "NextAction": "set-escalation-queue",
+        "Errors": [ { "NextAction": "set-escalation-queue", "ErrorType": "NoMatchingError" } ]
+      }
+    },
+    {
+      "Identifier": "mark-no-return-tool",
+      "Type": "UpdateContactAttributes",
+      "Parameters": {
+        "TargetContact": "Current",
+        "Attributes": {
+          "outcome": "escalated",
+          "escalationReason": "no_return_tool",
+          "escalationSummary": "The AI conversation ended without Complete or Escalate."
+        }
+      },
+      "Transitions": {
+        "NextAction": "set-escalation-queue",
+        "Errors": [ { "NextAction": "set-escalation-queue", "ErrorType": "NoMatchingError" } ]
+      }
+    },
+    {
+      "Identifier": "mark-session-failed",
+      "Type": "UpdateContactAttributes",
+      "Parameters": {
+        "TargetContact": "Current",
+        "Attributes": {
+          "outcome": "escalated",
+          "escalationReason": "tool_failure",
+          "escalationSummary": "The self-service session could not be started."
+        }
+      },
+      "Transitions": {
+        "NextAction": "set-escalation-queue",
+        "Errors": [ { "NextAction": "set-escalation-queue", "ErrorType": "NoMatchingError" } ]
+      }
+    },
+    {
+      "Identifier": "set-escalation-queue",
+      "Type": "UpdateContactTargetQueue",
+      "Parameters": { "QueueId": "${escalation_queue_arn}" },
+      "Transitions": {
+        "NextAction": "transfer-to-queue",
+        "Errors": [ { "NextAction": "apologize", "ErrorType": "NoMatchingError" } ]
+      }
+    },
+    {
+      "Identifier": "transfer-to-queue",
+      "Type": "TransferContactToQueue",
+      "Parameters": {},
+      "Transitions": {
+        "NextAction": "apologize",
+        "Errors": [
+          { "NextAction": "apologize", "ErrorType": "QueueAtCapacity" },
+          { "NextAction": "apologize", "ErrorType": "NoMatchingError" }
+        ]
+      }
+    },
+    {
+      "Identifier": "apologize",
+      "Type": "MessageParticipant",
+      "Parameters": {
+        "Text": "I'm sorry, I couldn't connect you to our servicing team just now. Please try again shortly."
+      },
+      "Transitions": {
+        "NextAction": "disconnect",
+        "Errors": [ { "NextAction": "disconnect", "ErrorType": "NoMatchingError" } ]
+      }
+    },
+    {
+      "Identifier": "disconnect",
+      "Type": "DisconnectParticipant",
+      "Parameters": {},
+      "Transitions": {}
+    }
+  ]
+}
