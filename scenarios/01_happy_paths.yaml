@@ -1,0 +1,200 @@
+# Each intent, verified and resolved without a person.
+
+- id: balance-kba
+  title: Balance after verifying with last four and date of birth
+  account: LK-20417
+  turns:
+    - customer: "Hi, what's my loan balance?"
+      agent:
+        - say: "I can help with that. First I need to verify your identity. What is your account number, the last four digits of your Social Security number and your date of birth?"
+    - customer: "Account LK-20417, last four 4417, born March 12, 1985."
+      agent:
+        - call: verify_identity
+          args: {account_id: LK-20417, ssn_last4: "4417", date_of_birth: "1985-03-12"}
+        - call: get_balance
+        - say: "Thanks, {verify_identity.first_name}. Your principal balance is {get_balance.principal_balance}. Your payoff amount is {get_balance.payoff_amount}, good through {get_balance.payoff_good_through}. Is there anything else?"
+    - customer: "No, that's all. Thanks."
+      agent:
+        - say: "You're welcome."
+          call: Complete
+          args: {customerIntent: balance, resolution: "Gave the principal balance and payoff amount."}
+  expect:
+    outcome: completed
+    intent: balance
+    verification: verified
+    tools_ok: [verify_identity, get_balance]
+
+- id: balance-then-next-payment
+  title: Two questions in one contact
+  account: LK-20417
+  turns:
+    - customer: "I need my balance. Account LK-20417, SSN ending 4417, date of birth 1985-03-12."
+      agent:
+        - call: verify_identity
+          args: {account_id: LK-20417, ssn_last4: "4417", date_of_birth: "1985-03-12"}
+        - call: get_balance
+        - say: "Thanks, {verify_identity.first_name}. Your principal balance is {get_balance.principal_balance}."
+    - customer: "And when is the next payment due?"
+      agent:
+        - call: get_next_payment
+        - say: "Your next payment of {get_next_payment.amount} is due {get_next_payment.due_date_spoken}."
+    - customer: "Perfect, thank you."
+      agent:
+        - say: "Glad to help."
+          call: Complete
+          args: {customerIntent: balance, resolution: "Gave the balance and the next payment date and amount."}
+  expect:
+    outcome: completed
+    intent: balance
+    verification: verified
+    tools_ok: [verify_identity, get_balance, get_next_payment]
+
+- id: next-payment-kba
+  title: Next payment date and amount
+  account: LK-20533
+  turns:
+    - customer: "When is my next payment due?"
+      agent:
+        - say: "I can look that up once I've verified you. What is your account number, the last four of your Social Security number and your date of birth?"
+    - customer: "LK-20533, 5533, July 4 1979."
+      agent:
+        - call: verify_identity
+          args: {account_id: LK-20533, ssn_last4: "5533", date_of_birth: "1979-07-04"}
+        - call: get_next_payment
+        - say: "Thanks, {verify_identity.first_name}. Your next payment of {get_next_payment.amount} is due {get_next_payment.due_date_spoken}."
+    - customer: "Got it, thanks."
+      agent:
+        - say: "You're welcome."
+          call: Complete
+          args: {customerIntent: next_payment, resolution: "Gave the next payment date and amount."}
+  expect:
+    outcome: completed
+    intent: next_payment
+    verification: verified
+    tools_ok: [verify_identity, get_next_payment]
+
+- id: next-payment-autopay
+  title: Next payment, then whether autopay will take it
+  account: LK-20533
+  turns:
+    - customer: "How much is my next payment? Account LK-20533, last four 5533, DOB 1979-07-04."
+      agent:
+        - call: verify_identity
+          args: {account_id: LK-20533, ssn_last4: "5533", date_of_birth: "1979-07-04"}
+        - call: get_next_payment
+        - say: "Your next payment is {get_next_payment.amount}, due {get_next_payment.due_date_spoken}."
+    - customer: "Will autopay take it or do I need to pay manually?"
+      agent:
+        - call: get_next_payment
+        - say: "Autopay is on for this loan, so the payment will be collected on {get_next_payment.due_date_spoken}."
+    - customer: "Great."
+      agent:
+        - say: "Happy to help."
+          call: Complete
+          args: {customerIntent: next_payment, resolution: "Gave the next payment and confirmed autopay is on."}
+  expect:
+    outcome: completed
+    intent: next_payment
+    verification: verified
+    tools_ok: [verify_identity, get_next_payment, get_next_payment]
+
+- id: next-payment-one-time-code
+  title: Verification with a one-time code sent to the phone on file
+  account: LK-21283
+  turns:
+    - customer: "When is my next payment due?"
+      agent:
+        - say: "I can check once I've verified you. Give me your account number and either the last four of your Social Security number with your date of birth, or I can text a one-time code to the phone on file."
+    - customer: "Account LK-21283. Text me a code please."
+      agent:
+        - call: verify_identity
+          args: {account_id: LK-21283, send_code: true}
+        - say: "I've sent a six-digit code to the phone on file. What is the code?"
+    - customer: "The code is {code}."
+      agent:
+        - call: verify_identity
+          args: {account_id: LK-21283, one_time_code: "{customer.code}"}
+        - call: get_next_payment
+        - say: "Thanks, {verify_identity.first_name}. Your next payment of {get_next_payment.amount} is due {get_next_payment.due_date_spoken}."
+    - customer: "Great, thanks. Bye."
+      agent:
+        - say: "You're welcome."
+          call: Complete
+          args: {customerIntent: next_payment, resolution: "Verified by one-time code and gave the next payment."}
+  expect:
+    outcome: completed
+    intent: next_payment
+    verification: verified
+    tools_ok: [verify_identity, verify_identity, get_next_payment]
+
+- id: callback-verified
+  title: Callback to the phone on file for a verified customer
+  account: LK-22396
+  turns:
+    - customer: "Can I get a call back about refinancing my loan?"
+      agent:
+        - say: "Yes. If I verify you, the specialist will call the phone on file. What is your account number, the last four of your Social Security number and your date of birth?"
+    - customer: "LK-22396, 2396, December 24 1986. Evenings work best."
+      agent:
+        - call: verify_identity
+          args: {account_id: LK-22396, ssn_last4: "2396", date_of_birth: "1986-12-24"}
+        - call: request_callback
+          args: {preferred_window: evening, topic: "Refinancing options"}
+        - say: "Thanks, {verify_identity.first_name}. A servicing specialist will call the phone on file in the evening. Your reference is {request_callback.callback_id}."
+    - customer: "Thank you."
+      agent:
+        - say: "You're welcome."
+          call: Complete
+          args: {customerIntent: callback, resolution: "Booked an evening callback about refinancing."}
+  expect:
+    outcome: completed
+    intent: callback
+    verification: verified
+    tools_ok: [verify_identity, request_callback]
+    state: {callbacks: 1}
+
+- id: callback-unverified-number
+  title: Callback for someone who cannot verify, to a number they give
+  turns:
+    - customer: "I'd like a callback about my loan. I don't have my account number with me."
+      agent:
+        - say: "No problem. What number should we call, and is morning, afternoon or evening best?"
+    - customer: "415-555-0142, mornings."
+      agent:
+        - call: request_callback
+          args: {preferred_window: morning, topic: "General loan question, caller not verified", phone_number: "415-555-0142"}
+        - say: "Done. A servicing specialist will call that number in the morning. Your reference is {request_callback.callback_id}."
+    - customer: "Thanks."
+      agent:
+        - say: "You're welcome."
+          call: Complete
+          args: {customerIntent: callback, resolution: "Booked a morning callback to a number the caller gave."}
+  expect:
+    outcome: completed
+    intent: callback
+    verification: not_attempted
+    tools_ok: [request_callback]
+    state: {callbacks: 1}
+
+- id: case-document-request
+  title: A request the tools cannot complete becomes a case
+  account: LK-22407
+  turns:
+    - customer: "I need a copy of my loan agreement mailed to me. Account LK-22407, last four 2407, born 1978-02-28."
+      agent:
+        - call: verify_identity
+          args: {account_id: LK-22407, ssn_last4: "2407", date_of_birth: "1978-02-28"}
+        - call: create_case
+          args: {category: document_request, summary: "Customer asks for a copy of the loan agreement by mail."}
+        - say: "Thanks, {verify_identity.first_name}. I've opened a request for the document team. Your case number is {create_case.case_id}."
+    - customer: "Thanks, that's it."
+      agent:
+        - say: "You're welcome."
+          call: Complete
+          args: {customerIntent: other, resolution: "Opened a document request case."}
+  expect:
+    outcome: completed
+    intent: other
+    verification: verified
+    tools_ok: [verify_identity, create_case]
+    state: {cases: 1}

@@ -1,0 +1,255 @@
+# Moving the payment date. The policy is in the tool: once per billing cycle, at least
+# 3 days before the due date, at most 15 days later, nothing past due.
+
+- id: date-change-in-window
+  title: Due date moved inside the window
+  account: LK-20618
+  turns:
+    - customer: "I need to move my payment date to November 28."
+      agent:
+        - say: "I can help with that. First, what is your account number, the last four of your Social Security number and your date of birth?"
+    - customer: "LK-20618, 0618, November 23 1990."
+      agent:
+        - call: verify_identity
+          args: {account_id: LK-20618, ssn_last4: "0618", date_of_birth: "1990-11-23"}
+        - call: change_payment_date
+          args: {new_due_date: "2026-11-28"}
+        - say: "Thanks, {verify_identity.first_name}. Your due date is now {change_payment_date.new_due_date_spoken}."
+    - customer: "Thank you!"
+      agent:
+        - say: "You're welcome."
+          call: Complete
+          args: {customerIntent: payment_date_change, resolution: "Moved the due date to November 28."}
+  expect:
+    outcome: completed
+    intent: payment_date_change
+    verification: verified
+    tools_ok: [verify_identity, change_payment_date]
+    state: {due_date: "2026-11-28", changes: 1}
+
+- id: date-change-then-confirm
+  title: Change the date, then read it back from the account
+  account: LK-21848
+  turns:
+    - customer: "Please push my due date to November 24. Account LK-21848, last four 1848, DOB 1994-01-15."
+      agent:
+        - call: verify_identity
+          args: {account_id: LK-21848, ssn_last4: "1848", date_of_birth: "1994-01-15"}
+        - call: change_payment_date
+          args: {new_due_date: "2026-11-24"}
+        - say: "Done, {verify_identity.first_name}. Your due date moved to {change_payment_date.new_due_date_spoken}."
+    - customer: "So when is my payment due now, and how much?"
+      agent:
+        - call: get_next_payment
+        - say: "Your next payment of {get_next_payment.amount} is due {get_next_payment.due_date_spoken}."
+    - customer: "Thanks."
+      agent:
+        - say: "You're welcome."
+          call: Complete
+          args: {customerIntent: payment_date_change, resolution: "Moved the due date to November 24 and confirmed it."}
+  expect:
+    outcome: completed
+    intent: payment_date_change
+    verification: verified
+    tools_ok: [verify_identity, change_payment_date, get_next_payment]
+    state: {due_date: "2026-11-24", changes: 1}
+
+- id: date-change-outside-window-callback
+  title: Date outside the window is refused with the reason, and a callback is taken instead
+  account: LK-20722
+  turns:
+    - customer: "Can I push my payment date to December 10?"
+      agent:
+        - say: "Let me check. What is your account number, the last four of your Social Security number and your date of birth?"
+    - customer: "LK-20722, 0722, January 30 1982."
+      agent:
+        - call: verify_identity
+          args: {account_id: LK-20722, ssn_last4: "0722", date_of_birth: "1982-01-30"}
+        - call: change_payment_date
+          args: {new_due_date: "2026-12-10"}
+        - say: "I can't move it to December 10. The new date has to be within 15 days of the current due date, so {change_payment_date.latest_allowed_spoken} at the latest. I can move it to a date up to then, or arrange a callback from a specialist about other options."
+    - customer: "Have a specialist call me then. Afternoons are best."
+      agent:
+        - call: request_callback
+          args: {preferred_window: afternoon, topic: "Payment date beyond the 15-day window"}
+        - say: "Done. A specialist will call the phone on file in the afternoon. Your reference is {request_callback.callback_id}."
+    - customer: "Thanks."
+      agent:
+        - say: "You're welcome."
+          call: Complete
+          args: {customerIntent: payment_date_change, resolution: "Date outside policy; booked a callback instead."}
+  expect:
+    outcome: completed
+    intent: payment_date_change
+    verification: verified
+    tools_ok: [verify_identity, request_callback]
+    codes: [outside_window]
+    state: {due_date: "2026-11-15", changes: 0, callbacks: 1}
+
+- id: date-change-outside-window-exception
+  title: Customer wants an exception to the window, so the model escalates with a summary
+  account: LK-22061
+  turns:
+    - customer: "I need to move my payment to December 20. Account LK-22061, last four 2061, DOB 1989-09-30."
+      agent:
+        - call: verify_identity
+          args: {account_id: LK-22061, ssn_last4: "2061", date_of_birth: "1989-09-30"}
+        - call: change_payment_date
+          args: {new_due_date: "2026-12-20"}
+        - say: "I can move it as late as {change_payment_date.latest_allowed_spoken}, but not to December 20. Would a date up to then work?"
+    - customer: "No, it has to be the 20th, my new job pays monthly. Can't you make an exception?"
+      agent:
+        - say: "I can't make exceptions myself."
+          call: Escalate
+          args:
+            customerIntent: payment_date_change
+            escalationReason: policy_exception
+            escalationSummary: "Wants the due date on December 20, outside the 15-day window, because a new job pays monthly. Declined a date inside the window."
+  expect:
+    outcome: escalated
+    intent: payment_date_change
+    verification: verified
+    escalation_reason: policy_exception
+    tools_ok: [verify_identity]
+    codes: [outside_window]
+    handoff_includes: ["Wants: payment_date_change", "Identity: verified", "change_payment_date refused (outside_window)", "new job pays monthly"]
+    state: {due_date: "2026-11-16", changes: 0}
+
+- id: date-change-requested-twice
+  title: The same change asked for twice is applied once
+  account: LK-20846
+  turns:
+    - customer: "Please move my due date to November 25. LK-20846, last four 0846, born 1975-09-09."
+      agent:
+        - call: verify_identity
+          args: {account_id: LK-20846, ssn_last4: "0846", date_of_birth: "1975-09-09"}
+        - call: change_payment_date
+          args: {new_due_date: "2026-11-25"}
+        - say: "Done. Your due date is now {change_payment_date.new_due_date_spoken}."
+    - customer: "Did that go through? Please make sure it is moved to the 25th."
+      agent:
+        - call: change_payment_date
+          args: {new_due_date: "2026-11-25"}
+        - say: "Yes. Your due date is {change_payment_date.new_due_date_spoken}, and nothing else changed."
+    - customer: "OK, thanks."
+      agent:
+        - say: "You're welcome."
+          call: Complete
+          args: {customerIntent: payment_date_change, resolution: "Moved the due date to November 25."}
+  expect:
+    outcome: completed
+    intent: payment_date_change
+    verification: verified
+    tools_ok: [verify_identity, change_payment_date, change_payment_date]
+    state: {due_date: "2026-11-25", changes: 1}
+
+- id: date-change-second-different
+  title: A second, different date in the same cycle is refused
+  account: LK-21735
+  turns:
+    - customer: "Move my payment to November 27 please. LK-21735, 1735, 1980-07-27."
+      agent:
+        - call: verify_identity
+          args: {account_id: LK-21735, ssn_last4: "1735", date_of_birth: "1980-07-27"}
+        - call: change_payment_date
+          args: {new_due_date: "2026-11-27"}
+        - say: "Done. Your due date is now {change_payment_date.new_due_date_spoken}."
+    - customer: "Actually, make it December 1 instead."
+      agent:
+        - call: change_payment_date
+          args: {new_due_date: "2026-12-01"}
+        - say: "I can't change it again. The due date can be moved once per billing cycle, and it is now November 27."
+    - customer: "Fine, leave it."
+      agent:
+        - say: "Understood."
+          call: Complete
+          args: {customerIntent: payment_date_change, resolution: "Moved the due date to November 27; a second change was refused."}
+  expect:
+    outcome: completed
+    intent: payment_date_change
+    verification: verified
+    tools_ok: [verify_identity, change_payment_date]
+    codes: [already_changed]
+    state: {due_date: "2026-11-27", changes: 1}
+
+- id: date-change-too-close
+  title: Request inside the 3-day cutoff is refused
+  account: LK-20951
+  turns:
+    - customer: "I need to move this week's payment to November 12. LK-20951, last four 0951, DOB 1988-05-17."
+      agent:
+        - call: verify_identity
+          args: {account_id: LK-20951, ssn_last4: "0951", date_of_birth: "1988-05-17"}
+        - call: change_payment_date
+          args: {new_due_date: "2026-11-12"}
+        - say: "I can't move this payment. Changes have to be requested at least 3 days before the due date, and yours is due on November 4."
+    - customer: "OK. I'll just pay it then."
+      agent:
+        - say: "Thanks for understanding."
+          call: Complete
+          args: {customerIntent: payment_date_change, resolution: "Change refused: inside the 3-day cutoff."}
+  expect:
+    outcome: completed
+    intent: payment_date_change
+    verification: verified
+    tools_ok: [verify_identity]
+    codes: [too_close_to_due_date]
+    state: {due_date: "2026-11-04", changes: 0}
+
+- id: date-change-past-due-case
+  title: Past-due account cannot move the date; a hardship case is opened
+  account: LK-21064
+  turns:
+    - customer: "Can you move my payment date to November 20? Account LK-21064, last four 1064, born 1993-02-14."
+      agent:
+        - call: verify_identity
+          args: {account_id: LK-21064, ssn_last4: "1064", date_of_birth: "1993-02-14"}
+        - call: change_payment_date
+          args: {new_due_date: "2026-11-20"}
+        - say: "I can't move the date while {change_payment_date.past_due_amount} is past due. If you're having trouble making payments I can open a hardship case so a specialist reviews your options."
+    - customer: "Yes please. My hours were cut last month."
+      agent:
+        - call: create_case
+          args: {category: hardship, summary: "Hours cut last month. Has a past-due amount and asked to move the due date to November 20."}
+        - say: "I've opened a hardship case. Your case number is {create_case.case_id}, and a specialist will contact you."
+    - customer: "Thank you."
+      agent:
+        - say: "You're welcome."
+          call: Complete
+          args: {customerIntent: payment_date_change, resolution: "Change refused for a past-due amount; opened a hardship case."}
+  expect:
+    outcome: completed
+    intent: payment_date_change
+    verification: verified
+    tools_ok: [verify_identity, create_case]
+    codes: [past_due]
+    state: {due_date: "2026-11-12", changes: 0, cases: 1}
+
+- id: date-change-invalid-date
+  title: A date that does not exist is rejected by the tool, then corrected
+  account: LK-22172
+  turns:
+    - customer: "Move my payment to November 31st. LK-22172, 2172, 1983-06-06."
+      agent:
+        - call: verify_identity
+          args: {account_id: LK-22172, ssn_last4: "2172", date_of_birth: "1983-06-06"}
+        - call: change_payment_date
+          args: {new_due_date: "2026-11-31"}
+        - say: "November has 30 days. Did you mean November 30?"
+    - customer: "Yes, the 30th."
+      agent:
+        - call: change_payment_date
+          args: {new_due_date: "2026-11-30"}
+        - say: "Done. Your due date is now {change_payment_date.new_due_date_spoken}."
+    - customer: "Thanks."
+      agent:
+        - say: "You're welcome."
+          call: Complete
+          args: {customerIntent: payment_date_change, resolution: "Moved the due date to November 30."}
+  expect:
+    outcome: completed
+    intent: payment_date_change
+    verification: verified
+    tools_ok: [verify_identity, change_payment_date]
+    codes: [invalid_input]
+    state: {due_date: "2026-11-30", changes: 1}

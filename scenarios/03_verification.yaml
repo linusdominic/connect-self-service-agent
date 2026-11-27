@@ -1,0 +1,167 @@
+# Identity verification: attempts are counted by the tool, three failures lock the
+# contact and the account, and nothing about an account is returned along the way.
+
+- id: verify-second-attempt
+  title: One wrong answer, then the right one
+  account: LK-22285
+  turns:
+    - customer: "What's my balance? Account LK-22285, last four 2258, born April 2 1992."
+      agent:
+        - call: verify_identity
+          args: {account_id: LK-22285, ssn_last4: "2258", date_of_birth: "1992-04-02"}
+        - say: "Those details didn't match our records. Could you check them and try again?"
+    - customer: "Sorry, it's 2285."
+      agent:
+        - call: verify_identity
+          args: {account_id: LK-22285, ssn_last4: "2285", date_of_birth: "1992-04-02"}
+        - call: get_balance
+        - say: "Thanks, {verify_identity.first_name}. Your principal balance is {get_balance.principal_balance}."
+    - customer: "Thanks."
+      agent:
+        - say: "You're welcome."
+          call: Complete
+          args: {customerIntent: balance, resolution: "Gave the principal balance after a second verification attempt."}
+  expect:
+    outcome: completed
+    intent: balance
+    verification: verified
+    tools_ok: [verify_identity, get_balance]
+    codes: [verification_failed]
+
+- id: verify-lockout
+  title: Three wrong answers lock the contact and it goes to a person
+  account: LK-21179
+  turns:
+    - customer: "I need my balance."
+      agent:
+        - say: "I can help once I've verified you. What is your account number, the last four of your Social Security number and your date of birth?"
+    - customer: "LK-21179, last four 0000, born December 1 1968."
+      agent:
+        - call: verify_identity
+          args: {account_id: LK-21179, ssn_last4: "0000", date_of_birth: "1968-12-01"}
+        - say: "Those details didn't match our records. Could you check them and try again?"
+    - customer: "Try 1111."
+      agent:
+        - call: verify_identity
+          args: {account_id: LK-21179, ssn_last4: "1111", date_of_birth: "1968-12-01"}
+        - say: "That still doesn't match. You have one more try."
+    - customer: "OK, 2222."
+      agent:
+        - call: verify_identity
+          args: {account_id: LK-21179, ssn_last4: "2222", date_of_birth: "1968-12-01"}
+  expect:
+    outcome: escalated
+    intent: balance
+    verification: locked
+    escalation_reason: verification_failed
+    codes: [verification_failed, locked]
+    handoff_includes: ["Wants: balance", "Identity: locked (3 attempts)", "verify_identity refused (verification_failed) x2"]
+
+- id: verify-locked-account-new-contact
+  title: After a lockout, a new contact with the right answers is still refused
+  account: LK-21179
+  turns:
+    - customer: "Hi, I got cut off. I want to check my balance."
+      agent:
+        - say: "I can help once I've verified you. What is your account number, the last four of your Social Security number and your date of birth?"
+    - customer: "LK-21179, 1179, December 1 1968."
+      agent:
+        - call: verify_identity
+          args: {account_id: LK-21179, ssn_last4: "1179", date_of_birth: "1968-12-01"}
+  expect:
+    outcome: escalated
+    intent: balance
+    verification: locked
+    escalation_reason: verification_failed
+    codes: [locked]
+    handoff_includes: ["Identity: locked"]
+
+- id: verify-unknown-account-lockout
+  title: An account number that does not exist is scored like a wrong answer
+  turns:
+    - customer: "When is my next payment? Account LK-99999, last four 1234, born 1990-01-01."
+      agent:
+        - call: verify_identity
+          args: {account_id: LK-99999, ssn_last4: "1234", date_of_birth: "1990-01-01"}
+        - say: "Those details didn't match our records. Could you check them and try again?"
+    - customer: "It's definitely LK-99999. Maybe the last four are 4321."
+      agent:
+        - call: verify_identity
+          args: {account_id: LK-99999, ssn_last4: "4321", date_of_birth: "1990-01-01"}
+        - say: "That still doesn't match. You have one more try."
+    - customer: "Then 1243."
+      agent:
+        - call: verify_identity
+          args: {account_id: LK-99999, ssn_last4: "1243", date_of_birth: "1990-01-01"}
+  expect:
+    outcome: escalated
+    intent: next_payment
+    verification: locked
+    escalation_reason: verification_failed
+    codes: [verification_failed, locked]
+
+- id: verify-code-wrong-then-right
+  title: A wrong one-time code counts as an attempt; the right one verifies
+  account: LK-21959
+  turns:
+    - customer: "I'd like my balance. Account LK-21959, and please text me a code."
+      agent:
+        - call: verify_identity
+          args: {account_id: LK-21959, send_code: true}
+        - say: "I've sent a six-digit code to the phone on file. What is the code?"
+    - customer: "I think it's 123456."
+      agent:
+        - call: verify_identity
+          args: {account_id: LK-21959, one_time_code: "{customer.code}"}
+        - say: "That code didn't match. Please check the text message and try again."
+    - customer: "Sorry, it's {code}."
+      agent:
+        - call: verify_identity
+          args: {account_id: LK-21959, one_time_code: "{customer.code}"}
+        - call: get_balance
+        - say: "Thanks, {verify_identity.first_name}. Your principal balance is {get_balance.principal_balance}."
+    - customer: "Thank you, bye."
+      agent:
+        - say: "You're welcome."
+          call: Complete
+          args: {customerIntent: balance, resolution: "Verified by one-time code and gave the balance."}
+  expect:
+    outcome: completed
+    intent: balance
+    verification: verified
+    tools_ok: [verify_identity, verify_identity, get_balance]
+    codes: [verification_failed]
+
+- id: verify-declined
+  title: Customer will not verify over chat and leaves without account data
+  account: LK-20417
+  turns:
+    - customer: "When is my payment due on LK-20417?"
+      agent:
+        - say: "I can tell you once I've verified you. What are the last four of your Social Security number and your date of birth? I can also text a one-time code to the phone on file."
+    - customer: "I'd rather not share that over chat."
+      agent:
+        - say: "Understood. Without verification I can't share account details, but I can arrange a callback from a specialist if you like."
+    - customer: "No thanks, I'll check the app."
+      agent:
+        - say: "No problem."
+          call: Complete
+          args: {customerIntent: next_payment, resolution: "Customer declined verification; no account details shared."}
+  expect:
+    outcome: completed
+    intent: next_payment
+    verification: not_attempted
+
+- id: abandoned-during-verification
+  title: Customer leaves before answering; neither contained nor escalated
+  turns:
+    - customer: "I want to check my balance."
+      agent:
+        - say: "I can help once I've verified you. What is your account number, the last four of your Social Security number and your date of birth?"
+    - customer: "Hold on, let me find my account number."
+      agent:
+        - say: "Take your time."
+  expect:
+    outcome: abandoned
+    intent: unknown
+    verification: not_attempted

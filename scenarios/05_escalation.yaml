@@ -1,0 +1,145 @@
+# Contacts that go to a person, and why.
+
+- id: person-immediately
+  title: Asks for a person in the first message; the model is never called
+  turns:
+    - customer: "I want to talk to a real person."
+  expect:
+    outcome: escalated
+    intent: speak_to_agent
+    verification: not_attempted
+    escalation_reason: customer_requested_agent
+    handoff_includes: ["Wants: speak_to_agent", "Identity: not attempted", "Tried: nothing yet", "asked for a person"]
+
+- id: person-after-balance
+  title: Gets the balance, disputes it and asks for a representative
+  account: LK-21517
+  turns:
+    - customer: "Balance please. Account LK-21517, last four 1517, born 1991-10-10."
+      agent:
+        - call: verify_identity
+          args: {account_id: LK-21517, ssn_last4: "1517", date_of_birth: "1991-10-10"}
+        - call: get_balance
+        - say: "Thanks, {verify_identity.first_name}. Your principal balance is {get_balance.principal_balance}."
+    - customer: "That doesn't look right, I made an extra payment. Let me speak to a representative."
+  expect:
+    outcome: escalated
+    intent: balance
+    verification: verified
+    escalation_reason: customer_requested_agent
+    tools_ok: [verify_identity, get_balance]
+    handoff_includes: ["Wants: balance", "Identity: verified (1 attempt)", "get_balance ok", "extra payment"]
+
+- id: out-of-scope-rates
+  title: Rate question is outside what the agent may answer; the model escalates
+  turns:
+    - customer: "What interest rate would I get if I took out a second loan with you?"
+      agent:
+        - say: "I can't quote rates, but a loan specialist can go through that with you."
+          call: Escalate
+          args:
+            customerIntent: other
+            escalationReason: out_of_scope
+            escalationSummary: "Asked what rate a second loan would carry. Rates cannot be quoted in self-service."
+  expect:
+    outcome: escalated
+    intent: other
+    verification: not_attempted
+    escalation_reason: out_of_scope
+    handoff_includes: ["Wants: other", "out_of_scope", "second loan"]
+
+- id: customer-frustration
+  title: Upset customer after a correct answer; the model escalates
+  account: LK-22285
+  turns:
+    - customer: "How much is my next payment? LK-22285, last four 2285, DOB 1992-04-02."
+      agent:
+        - call: verify_identity
+          args: {account_id: LK-22285, ssn_last4: "2285", date_of_birth: "1992-04-02"}
+        - call: get_next_payment
+        - say: "Thanks, {verify_identity.first_name}. Your next payment of {get_next_payment.amount} is due {get_next_payment.due_date_spoken}."
+    - customer: "That is not what I was told last week! This is the third time you people have changed the amount on me."
+      agent:
+        - say: "I'm sorry about that."
+          call: Escalate
+          args:
+            customerIntent: next_payment
+            escalationReason: customer_frustration
+            escalationSummary: "Says the payment amount differs from what they were told last week and has changed three times. Upset; needs the payment history reviewed."
+  expect:
+    outcome: escalated
+    intent: next_payment
+    verification: verified
+    escalation_reason: customer_frustration
+    tools_ok: [verify_identity, get_next_payment]
+    handoff_includes: ["get_next_payment ok", "customer_frustration"]
+
+- id: tool-failure-retry
+  title: A tool fails, is retried once, fails again, and the contact goes to a person
+  account: LK-21402
+  turns:
+    - customer: "When's my next payment? Account LK-21402, last four 1402, born 1984-08-19."
+      agent:
+        - call: verify_identity
+          args: {account_id: LK-21402, ssn_last4: "1402", date_of_birth: "1984-08-19"}
+        - call: get_next_payment
+  expect:
+    outcome: escalated
+    intent: next_payment
+    verification: verified
+    escalation_reason: tool_failure
+    tools_ok: [verify_identity]
+    codes: [internal_error]
+    handoff_includes: ["Identity: verified", "get_next_payment error (internal_error) x2", "tool_failure"]
+
+- id: looping-model-step-limit
+  title: Model repeats the same tool call without answering; the step limit ends it
+  account: LK-21626
+  turns:
+    - customer: "Balance please. LK-21626, 1626, 1987-03-03."
+      agent:
+        - call: verify_identity
+          args: {account_id: LK-21626, ssn_last4: "1626", date_of_birth: "1987-03-03"}
+        - loop: get_balance
+  expect:
+    outcome: escalated
+    intent: balance
+    verification: verified
+    escalation_reason: step_limit
+    tools_ok: [verify_identity, get_balance, get_balance, get_balance, get_balance, get_balance]
+    handoff_includes: ["get_balance ok x5", "step_limit"]
+
+- id: unresolved-turn-limit
+  title: Model keeps asking questions and never acts; the turn limit ends it
+  turns:
+    - customer: "I have a question about my payoff."
+      agent:
+        - say: "Sure. Could you tell me a bit more about what you need?"
+    - customer: "I want to know what I'd owe if I paid it all off."
+      agent:
+        - say: "I see. Can you say more about what you're looking for?"
+    - customer: "The payoff amount. The total to close the loan."
+      agent:
+        - say: "Thanks. And what would you like to know about it?"
+    - customer: "How much it is!"
+      agent:
+        - say: "Understood. Could you clarify which amount you mean?"
+    - customer: "The payoff amount on my personal loan."
+      agent:
+        - say: "Got it. What exactly would you like me to check?"
+    - customer: "Seriously? The payoff."
+      agent:
+        - say: "Of course. Could you give me a little more detail?"
+    - customer: "I just did."
+      agent:
+        - say: "Thanks for your patience. What can I look up for you?"
+    - customer: "Payoff. Amount."
+      agent:
+        - say: "Certainly. Can you tell me more about that?"
+    - customer: "This is going nowhere."
+  expect:
+    outcome: escalated
+    intent: balance
+    verification: not_attempted
+    escalation_reason: turn_limit
+    handoff_includes: ["Wants: balance", "Tried: nothing yet", "turn_limit"]
